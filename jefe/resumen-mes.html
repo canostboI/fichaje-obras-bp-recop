@@ -11,6 +11,7 @@
 <script src="../js/guardian.js"></script>
 <script src="../js/branding.js"></script>
 <script src="../js/auto-logout.js"></script>
+<script src="../js/autorizar-dia-pasado.js?v=20261126"></script>
 <script src="../js/sb-paginado.js"></script>
 <script src="../js/fechas.js"></script>
 <script src="../vendor/exceljs-4.4.0.min.js" integrity="sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz"></script>
@@ -3943,10 +3944,12 @@ document.getElementById('btn-guardar-manual').addEventListener('click', async ()
 
   document.getElementById('btn-guardar-manual').disabled = true;
 
-  const { data, error } = await sb.rpc('registrar_fichaje_manual', {
+  // 26/11/2026 · Si está en rojo y el día es pasado (última semana),
+  // FichajeManual pregunta si se autoriza ese día y reintenta.
+  const { data, error } = await FichajeManual.registrar(sb, {
     p_trabajador_id: diaAbierto.trabajadorId, p_obra_id: obraActual,
     p_tipo: tipo, p_hora: horaLocal.toISOString(), p_motivo: motivo
-  });
+  }, (resumenTrabajadores[diaAbierto.trabajadorId] || {}).nombre);
 
   if (error) { document.getElementById('btn-guardar-manual').disabled = false; mostrarErrorManual('Error al registrar: ' + error.message); return; }
   if (!data || data.success !== true) {
@@ -4209,10 +4212,12 @@ document.getElementById('btn-guardar-ajuste').addEventListener('click', async ()
         p_fichaje_id: op.id, p_nueva_hora: op.hora, p_motivo: motivo
       });
     } else {
-      resultado = await sb.rpc('registrar_fichaje_manual', {
+      // 26/11/2026 · Con autorización de día pasado si hace falta
+      // (se pregunta una vez; la salida ya encuentra la autorización).
+      resultado = await FichajeManual.registrar(sb, {
         p_trabajador_id: diaAbierto.trabajadorId, p_obra_id: obraActual,
         p_tipo: op.tipo, p_hora: op.hora, p_motivo: motivo
-      });
+      }, (resumenTrabajadores[diaAbierto.trabajadorId] || {}).nombre);
     }
     const { data, error } = resultado;
     if (error || !data || data.success !== true) {

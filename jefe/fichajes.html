@@ -11,6 +11,7 @@
 <script src="../js/guardian.js"></script>
 <script src="../js/branding.js"></script>
 <script src="../js/auto-logout.js"></script>
+<script src="../js/autorizar-dia-pasado.js?v=20261126"></script>
 <script src="../js/foto-identidad.js"></script>
 <style>
   :root {
@@ -803,10 +804,14 @@ document.getElementById('btn-guardar-manual').addEventListener('click', async ()
 
   document.getElementById('btn-guardar-manual').disabled = true;
 
-  const { data, error } = await sb.rpc('registrar_fichaje_manual', {
+  // 26/11/2026 · Si está en rojo y el día es pasado (última semana),
+  // FichajeManual pregunta si se autoriza ese día y reintenta.
+  const optSel = document.getElementById('manual-trabajador').selectedOptions[0];
+  const nombreSel = optSel ? optSel.textContent.split(' — ')[0] : '';
+  const { data, error } = await FichajeManual.registrar(sb, {
     p_trabajador_id: trabajadorId, p_obra_id: obraActual,
     p_tipo: tipo, p_hora: horaLocal.toISOString(), p_motivo: motivo
-  });
+  }, nombreSel);
 
   if (error) { document.getElementById('btn-guardar-manual').disabled = false; mostrarErrorManual('Error al registrar: ' + error.message); return; }
   if (!data || data.success !== true) {
