@@ -1,0 +1,70 @@
+name: Nalanda · lectura (Hito 1)
+
+# HITO 1 (9/12/2026): el robot entra en Nalanda, lee «Estado trabajadores»
+# (todas las obras) y lo guarda en la tabla privada nalanda_lectura.
+# NO cambia colores. Por ahora solo se lanza a mano desde la pestaña Actions
+# (botón «Run workflow»). El horario nocturno se pone cuando, en el Hito 2,
+# el robot ya aplique colores.
+#
+# ⚠️ Repo PÚBLICO: no se sube ningún artifact (las capturas de Nalanda
+# llevan DNIs) y el script solo imprime recuentos. Si falla, el motivo
+# queda en nalanda_sync (lo ve el admin) y se abre una issue sin datos.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  leer:
+    concurrency:
+      group: nalanda-sync
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el repo
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Preparar Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - name: Instalar dependencias
+        run: npm ci --no-audit --no-fund
+
+      - name: Instalar navegador de Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Leer Nalanda y guardarlo en la app
+        env:
+          NALANDA_EMAIL: ${{ secrets.NALANDA_EMAIL }}
+          NALANDA_PASSWORD: ${{ secrets.NALANDA_PASSWORD }}
+          SUPABASE_EMAIL: ${{ secrets.SUPABASE_EMAIL }}
+          SUPABASE_PASSWORD: ${{ secrets.SUPABASE_PASSWORD }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/nalanda-leer.mjs
+
+      - name: Abrir issue si ha fallado
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITULO="⚠️ Lectura de Nalanda FALLIDA — $(date -u +'%d/%m/%Y')"
+          CUERPO="La lectura de Nalanda ha fallado.
+
+          **Run:** $RUN_URL
+
+          El motivo está en el log del run y en la tabla nalanda_sync de la app.
+
+          _Issue creada automáticamente por el workflow \`nalanda.yml\`._"
+          EXISTENTE=$(gh issue list --repo "$GITHUB_REPOSITORY" \
+            --label "nalanda-fallida" --state open --json number --jq '.[0].number' || echo "")
+          if [ -n "$EXISTENTE" ] && [ "$EXISTENTE" != "null" ]; then
+            gh issue comment "$EXISTENTE" --repo "$GITHUB_REPOSITORY" --body "❌ Ha vuelto a fallar. Run: $RUN_URL"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITULO" --body "$CUERPO" --label "nalanda-fallida" || \
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITULO" --body "$CUERPO"
+          fi
