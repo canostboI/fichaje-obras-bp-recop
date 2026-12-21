@@ -1,5 +1,5 @@
 // ============================================================================
-//  NALANDA · HITO 1  ·  Leer «Estado trabajadores» y guardarlo en la app
+//  NALANDA · Leer «Estado trabajadores», guardarlo y poner los colores
 //  ----------------------------------------------------------------------------
 //  Qué hace:
 //    1. Entra en Nalanda (Once For All) con NALANDA_EMAIL / NALANDA_PASSWORD.
@@ -10,7 +10,9 @@
 //    4. La guarda en Supabase con guardar_lectura_nalanda (tabla privada
 //       nalanda_lectura, solo la ve el admin).
 //
-//  Lo que NO hace (Hito 1): no cambia colores, trabajadores ni obras.
+//    5. (Hito 2, 21/12/2026) Llama a aplicar_colores_nalanda: crea las fichas que
+//       falten y pone los colores (Acceso: Permitido → verde, Denegado → rojo) con
+//       el motor único de e-Coordina, fuente «Nalanda».
 //
 //  ⚠️ El repositorio es PÚBLICO: los logs de Actions los ve cualquiera.
 //  Aquí solo se imprimen recuentos, nombres de columnas y páginas. Nunca
@@ -270,10 +272,31 @@ async function main() {
     if (!data || data.ok !== true) throw new Error('guardar_lectura_nalanda: ' + ((data && data.error) || 'sin respuesta'));
     log(`Guardadas ${data.guardadas} (descartadas ${data.descartadas}, antes había ${data.previas}); ` +
         `obras enlazadas: ${data.obras_enlazadas}; filas de proyectos sin obra en Portium: ${data.filas_sin_obra}`);
+
+    // HITO 2 (21/12/2026): de la lectura a los colores. Todo lo hace la base de datos
+    // (aplicar_colores_nalanda → motor único aplicar_resultado_ecoordina con fuente
+    // «Nalanda»). Aquí solo se imprimen recuentos por obra: nunca DNIs ni nombres.
+    const { data: col, error: colErr } = await sb.rpc('aplicar_colores_nalanda');
+    if (colErr) throw new Error('aplicar_colores_nalanda: ' + colErr.message);
+    for (const o of ((col && col.obras) || [])) {
+      if (o.ok) {
+        log(`▶ ${o.obra}: ${o.leidos} en Nalanda → 🟢${o.verde} 🔴${o.rojo}` +
+            (o.propios_fuera ? ` · ${o.propios_fuera} personal propio (fuera)` : '') +
+            ` · mejoras ${o.mejoras ?? 0} · ausentes ${o.ausentes ?? 0}` +
+            (o.degradados_a_naranja ? ` (${o.degradados_a_naranja} a naranja)` : '') +
+            (o.forzados_vivos || o.forzados_apagados ? ` · forzados ${o.forzados_vivos ?? 0} vivos / ${o.forzados_apagados ?? 0} retirados` : '') +
+            (o.acceso_desconocido ? ` · ⚠ ${o.acceso_desconocido} con «Acceso» desconocido (en rojo)` : '') +
+            (o.fallos_ficha ? ` · ⚠ ${o.fallos_ficha} sin poder crear ficha` : '') +
+            (o.ausencia_masiva ? ' · ⚠ AUSENCIA MASIVA: no se ha degradado a nadie' : ''));
+      } else {
+        log(`▶ ${o.obra}: ❌ ${o.error}`);
+      }
+    }
+    if (!col || col.ok !== true) throw new Error('Colores de Nalanda: ' + ((col && col.error) || 'sin respuesta'));
   } finally {
     try { await sb.auth.signOut({ scope: 'local' }); } catch {}
   }
-  log('NALANDA HITO 1 COMPLETADO ✅');
+  log('NALANDA COMPLETADO ✅ (lectura y colores)');
 }
 
 main().catch(async (err) => {
