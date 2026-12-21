@@ -1,23 +1,61 @@
-name: Nalanda · lectura (Hito 1)
+name: Nalanda · lectura y colores
 
 # HITO 1 (9/12/2026): el robot entra en Nalanda, lee «Estado trabajadores»
 # (todas las obras) y lo guarda en la tabla privada nalanda_lectura.
-# NO cambia colores. Por ahora solo se lanza a mano desde la pestaña Actions
-# (botón «Run workflow»). El horario nocturno se pone cuando, en el Hito 2,
-# el robot ya aplique colores.
+# HITO 2 (21/12/2026): después pone los colores de las obras que se llevan en
+# Nalanda (aplicar_colores_nalanda → motor único, fuente «Nalanda»).
+#
+# Horario: el MISMO patrón que e-Coordina (ecoordina.yml, H-88), 30 min antes:
+# dos pasadas por noche (la segunda es red de seguridad) y las líneas de
+# verano e invierno puestas a la vez; el trabajo «decidir» deja pasar solo las
+# de la estación en curso, así que en el cambio de hora no hay que tocar nada.
+#   verano:   '13 22 * * 0-4' (00:13 Madrid) y '13 1 * * 1-5' (03:13 Madrid)
+#   invierno: '13 23 * * 0-4' (00:13 Madrid) y '13 2 * * 1-5' (03:13 Madrid)
+# Días 0-4 en la primera: a las 22:13/23:13 UTC del domingo en España ya es lunes.
+# También se lanza a mano desde la pestaña Actions («Run workflow»).
 #
 # ⚠️ Repo PÚBLICO: no se sube ningún artifact (las capturas de Nalanda
 # llevan DNIs) y el script solo imprime recuentos. Si falla, el motivo
 # queda en nalanda_sync (lo ve el admin) y se abre una issue sin datos.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '13 22 * * 0-4'   # verano: 00:13 Madrid
+    - cron: '13 1 * * 1-5'    # verano: 03:13 Madrid
+    - cron: '13 23 * * 0-4'   # invierno: 00:13 Madrid
+    - cron: '13 2 * * 1-5'    # invierno: 03:13 Madrid
 
 permissions:
   contents: read
   issues: write
 
 jobs:
+  # ¿Esta línea del cron es la de la estación en curso? (copia de ecoordina.yml, H-88)
+  decidir:
+    runs-on: ubuntu-latest
+    outputs:
+      seguir: ${{ steps.toca.outputs.seguir }}
+    steps:
+      - name: ¿Toca en esta estación?
+        id: toca
+        env:
+          EVENTO: ${{ github.event_name }}
+          LINEA: ${{ github.event.schedule }}
+        run: |
+          DESFASE=$(TZ=Europe/Madrid date +%z)
+          SEGUIR=true
+          if [ "$EVENTO" = "schedule" ]; then
+            case "$LINEA" in
+              '13 22 * * 0-4'|'13 1 * * 1-5') [ "$DESFASE" = "+0200" ] || SEGUIR=false ;;
+              '13 23 * * 0-4'|'13 2 * * 1-5') [ "$DESFASE" = "+0100" ] || SEGUIR=false ;;
+            esac
+          fi
+          echo "Línea: ${LINEA:-manual} · desfase Madrid: $DESFASE · sigue: $SEGUIR"
+          echo "seguir=$SEGUIR" >> "$GITHUB_OUTPUT"
+
   leer:
+    needs: decidir
+    if: needs.decidir.outputs.seguir == 'true'
     concurrency:
       group: nalanda-sync
       cancel-in-progress: false
@@ -37,7 +75,7 @@ jobs:
       - name: Instalar navegador de Playwright
         run: npx playwright install --with-deps chromium
 
-      - name: Leer Nalanda y guardarlo en la app
+      - name: Leer Nalanda, guardarlo y poner los colores
         env:
           NALANDA_EMAIL: ${{ secrets.NALANDA_EMAIL }}
           NALANDA_PASSWORD: ${{ secrets.NALANDA_PASSWORD }}
