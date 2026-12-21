@@ -205,7 +205,7 @@
           if (d2.avisar_sync) {
             if (confirm('Obra reanudada.\n\nLa documentación no se comprueba desde hace '
                 + (d2.dias_sin_sincronizar == null ? 'mucho' : d2.dias_sin_sincronizar + ' día(s)')
-                + '. Hasta esta noche el semáforo enseña datos viejos.\n\n¿Abrir e-Coordina para actualizarla ahora?')) {
+                + '. Hasta esta noche el semáforo enseña datos viejos.\n\n¿Abrir la pantalla de documentación para actualizarla ahora?')) {
               window.location.href = 'documentos-ecoordina.html';
               return;
             }

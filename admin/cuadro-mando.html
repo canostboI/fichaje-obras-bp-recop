@@ -263,7 +263,7 @@ async function leerTodo() {
   const rango = Fechas.rangoDiaMadrid(hoy);
 
   const rObras = await sb.from('obras')
-    .select('id, nombre, estado, empresa_marca, ultima_sync_ecoordina')
+    .select('id, nombre, estado, empresa_marca, ultima_sync_ecoordina, nalanda_proyecto, ultima_sync_nalanda')
     .neq('estado', 'oculta').order('nombre');
   if (rObras.error) throw new Error('No se ha podido leer la lista de obras: ' + rObras.error.message);
   const obrasTodas = rObras.data || [];
@@ -304,6 +304,10 @@ async function leerTodo() {
       .order('ejecutada_en', { ascending: false }).limit(1).maybeSingle(),
     sync: () => sb.from('ecoordina_sync')
       .select('ejecutada_en, estado, obras_ok, obras_error')
+      .order('ejecutada_en', { ascending: false }).limit(1).maybeSingle(),
+    // 21/12/2026: la última pasada del robot de Nalanda (lectura + colores).
+    syncNalanda: () => sb.from('nalanda_sync')
+      .select('ejecutada_en, estado, detalle')
       .order('ejecutada_en', { ascending: false }).limit(1).maybeSingle(),
     envios: () => sb.from('avisos_ronda_enviados')
       .select('nivel, telefono, status_http, created_at')
@@ -382,7 +386,9 @@ function construirModelo(d) {
     const t = {
       id: o.id, nombre: o.nombre, marca: o.empresa_marca || '',
       equipo: equipoPorObra[o.id] || { jefes: [], encargados: [] },
-      ultimaSync: o.ultima_sync_ecoordina || null,
+      // 21/12/2026: cada obra con SU plataforma (una sola por obra: e-Coordina o Nalanda).
+      fuente: o.nalanda_proyecto ? 'Nalanda' : 'e-Coordina',
+      ultimaSync: (o.nalanda_proyecto ? o.ultima_sync_nalanda : o.ultima_sync_ecoordina) || null,
       rojo: [], naranja: [], bien: [],
       nivel: 'verde', datosIncompletos: false
     };
@@ -634,12 +640,12 @@ function construirModelo(d) {
     if (t.ultimaSync) {
       const dias = Math.floor((Date.now() - new Date(t.ultimaSync).getTime()) / 86400000);
       if (dias >= 3) {
-        t.naranja.push({ nivel: 'naranja', obra: o.nombre, marca: '📥', qué: 'e-Coordina no actualiza esta obra desde hace ' + dias + ' días', quién: 'El semáforo documental se está calculando con papeles viejos. Se refresca importando el Excel a mano.', reloj: '', enlaces: [['Abrir el importador', '../jefe/documentos-ecoordina.html']] });
+        t.naranja.push({ nivel: 'naranja', obra: o.nombre, marca: '📥', qué: t.fuente + ' no actualiza esta obra desde hace ' + dias + ' días', quién: t.fuente === 'Nalanda' ? 'El semáforo documental se está calculando con papeles viejos. Se refresca con «Actualizar Nalanda ahora».' : 'El semáforo documental se está calculando con papeles viejos. Se refresca importando el Excel a mano.', reloj: '', enlaces: [[t.fuente === 'Nalanda' ? 'Actualizar Nalanda' : 'Abrir el importador', '../jefe/documentos-ecoordina.html']] });
       } else {
-        t.bien.push('e-Coordina al día (' + fechaCorta(t.ultimaSync) + ')');
+        t.bien.push(t.fuente + ' al día (' + fechaCorta(t.ultimaSync) + ')');
       }
     } else {
-      t.naranja.push({ nivel: 'naranja', obra: o.nombre, marca: '📥', qué: 'Esta obra no se ha sincronizado nunca con e-Coordina', quién: 'Sin sincronizar, el semáforo documental de esta obra no significa nada.', reloj: '', enlaces: [['Abrir el importador', '../jefe/documentos-ecoordina.html']] });
+      t.naranja.push({ nivel: 'naranja', obra: o.nombre, marca: '📥', qué: 'Esta obra no se ha sincronizado nunca con ' + t.fuente, quién: 'Sin sincronizar, el semáforo documental de esta obra no significa nada.', reloj: '', enlaces: [[t.fuente === 'Nalanda' ? 'Actualizar Nalanda' : 'Abrir el importador', '../jefe/documentos-ecoordina.html']] });
     }
 
     if (!t.equipo.jefes.length) {
@@ -689,7 +695,7 @@ function construirModelo(d) {
       '). Salen abajo en «Riesgos asumidos», pero NO están contadas en su tarjeta.');
   }
 
-  modelo.salud = { crons: d.crons, vigilante: d.vigilante, sync: d.sync, envios: d.envios };
+  modelo.salud = { crons: d.crons, vigilante: d.vigilante, sync: d.sync, syncNalanda: d.syncNalanda, envios: d.envios };
   return modelo;
 }
 
@@ -1117,6 +1123,25 @@ function pintarSalud(m) {
       ' — hace ' + Math.round(horasSync) + ' h. El robot puede haber muerto sin dejar rastro aquí: ' +
       'mirar el workflow «e-Coordina» en la pestaña Actions del repo. Los semáforos documentales se están calculando con papeles de ese día.']);
     else filas.push(['e-Coordina (global)', 'verde', 'Última pasada el ' + fechaCorta(s.ejecutada_en) + ' a las ' + hhmm(s.ejecutada_en) + ' · ' + (s.obras_ok || 0) + ' obra(s).']);
+  }
+
+  // 21/12/2026: el robot de Nalanda, con el mismo horario y el mismo umbral que e-Coordina.
+  // Una pasada solo es buena si leyó Y puso los colores (detalle.colores_ok).
+  const n = m.salud.syncNalanda;
+  if (n === null || n === undefined) filas.push(['Nalanda (global)', 'gris', 'Sin ninguna pasada registrada.']);
+  else {
+    const det = n.detalle || {};
+    const horasN = (Date.now() - new Date(n.ejecutada_en).getTime()) / 3600000;
+    if (n.estado !== 'ok') filas.push(['Nalanda (global)', 'rojo',
+      'La última pasada (' + fechaCorta(n.ejecutada_en) + ' a las ' + hhmm(n.ejecutada_en) + ') falló: '
+      + esc(String(det.motivo || det.error || 'sin motivo').slice(0, 160)) + '. Mirar el workflow «Nalanda» en la pestaña Actions del repo.']);
+    else if (det.colores_ok !== true) filas.push(['Nalanda (global)', 'rojo',
+      'La última pasada (' + fechaCorta(n.ejecutada_en) + ') leyó Nalanda pero NO terminó de poner los colores.']);
+    else if (horasN > umbralSync()) filas.push(['Nalanda (global)', 'rojo',
+      'La última pasada buena fue el ' + fechaCorta(n.ejecutada_en) + ' a las ' + hhmm(n.ejecutada_en) +
+      ' — hace ' + Math.round(horasN) + ' h. Mirar el workflow «Nalanda» en la pestaña Actions del repo.']);
+    else filas.push(['Nalanda (global)', 'verde', 'Última pasada el ' + fechaCorta(n.ejecutada_en) + ' a las ' + hhmm(n.ejecutada_en)
+      + ' · ' + ((det.colores || []).filter(x => x.ok).length) + ' obra(s).']);
   }
 
   const e = m.salud.envios;

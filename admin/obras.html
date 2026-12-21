@@ -389,12 +389,12 @@ function abrirBienvenidaDir(usuarioAppId) {
 }
 
 async function cargarObras() {
-  const { data, error } = await sb.from('obras').select('id, numero_obra, nombre, direccion, latitud, longitud, empresa_marca, radio_gps, hora_entrada_default, hora_salida_default, activa, estado, foto_url, ecoordina_centro, ultima_sync_ecoordina, minutos_descanso, administrativo_nombre, administrativo_email').order('nombre');
+  const { data, error } = await sb.from('obras').select('id, numero_obra, nombre, direccion, latitud, longitud, empresa_marca, radio_gps, hora_entrada_default, hora_salida_default, activa, estado, foto_url, ecoordina_centro, ultima_sync_ecoordina, nalanda_proyecto, ultima_sync_nalanda, minutos_descanso, administrativo_nombre, administrativo_email').order('nombre');
   if (error) { document.getElementById('tabla-obras').innerHTML = '<div class="vacio">Error al cargar obras</div>'; return; }
   todasObras = data || [];
   if (todasObras.length === 0) { document.getElementById('tabla-obras').innerHTML = '<div class="vacio">No hay obras todavía</div>'; return; }
-  document.getElementById('tabla-obras').innerHTML = `<table><thead><tr><th>Nº</th><th>Nombre</th><th>Dirección</th><th>Empresa</th><th>Radio GPS</th><th>Horario</th><th>Estado</th><th>e-Coordina</th><th>Acciones</th></tr></thead><tbody>` +
-    todasObras.map(o => `<tr><td><span class="num-obra">${esc(o.numero_obra || '—')}</span></td><td><strong>${esc(o.nombre)}</strong></td><td>${esc(o.direccion || '—')}</td><td>${esc(o.empresa_marca || '—')}</td><td>${esc(o.radio_gps || '—')}m</td><td>${hora(o.hora_entrada_default)} – ${hora(o.hora_salida_default)}</td><td>${estadoPill(o.estado)}</td><td>${syncBadge(o.ultima_sync_ecoordina, o.ecoordina_centro)}</td><td><div class="acciones"><button class="btn-secundario" onclick="abrirEquipoPorId('${o.id}')">👥 Equipo</button><button class="btn-secundario" onclick="abrirQRPorId('${o.id}')">QR</button><button class="btn-secundario" onclick="abrirFotoPorId('${o.id}')" title="${o.foto_url ? 'Cambiar foto' : 'Añadir foto'}">📷${o.foto_url ? ' ✓' : ''}</button><button class="btn-secundario" onclick="abrirEditarPorId('${o.id}')">Editar</button></div></td></tr>`).join('') +
+  document.getElementById('tabla-obras').innerHTML = `<table><thead><tr><th>Nº</th><th>Nombre</th><th>Dirección</th><th>Empresa</th><th>Radio GPS</th><th>Horario</th><th>Estado</th><th>Documentación</th><th>Acciones</th></tr></thead><tbody>` +
+    todasObras.map(o => `<tr><td><span class="num-obra">${esc(o.numero_obra || '—')}</span></td><td><strong>${esc(o.nombre)}</strong></td><td>${esc(o.direccion || '—')}</td><td>${esc(o.empresa_marca || '—')}</td><td>${esc(o.radio_gps || '—')}m</td><td>${hora(o.hora_entrada_default)} – ${hora(o.hora_salida_default)}</td><td>${estadoPill(o.estado)}</td><td>${o.nalanda_proyecto ? syncBadgeNalanda(o.ultima_sync_nalanda) : syncBadge(o.ultima_sync_ecoordina, o.ecoordina_centro)}</td><td><div class="acciones"><button class="btn-secundario" onclick="abrirEquipoPorId('${o.id}')">👥 Equipo</button><button class="btn-secundario" onclick="abrirQRPorId('${o.id}')">QR</button><button class="btn-secundario" onclick="abrirFotoPorId('${o.id}')" title="${o.foto_url ? 'Cambiar foto' : 'Añadir foto'}">📷${o.foto_url ? ' ✓' : ''}</button><button class="btn-secundario" onclick="abrirEditarPorId('${o.id}')">Editar</button></div></td></tr>`).join('') +
     '</tbody></table>';
 }
 
@@ -859,15 +859,24 @@ function escJs(s) {
 function estadoPill(estado) { const mapa = { activa: { clase: 'verde', texto: 'Activa' }, pausada: { clase: 'naranja', texto: 'Pausada' }, terminada: { clase: 'azul', texto: 'Terminada' }, oculta: { clase: 'gris', texto: 'Oculta' } }; const e = mapa[estado] || { clase: 'gris', texto: esc(estado || '—') }; return `<span class="pill ${e.clase}">${e.texto}</span>`; }
 function syncBadge(iso, centro) {
   const tieneCentro = !!(centro && String(centro).trim());
-  if (!tieneCentro) return '<span class="pill gris" title="Esta obra no está vinculada a e-Coordina">—</span>';
-  if (!iso) return '<span class="pill roja" title="Tiene centro de e-Coordina pero NUNCA ha sincronizado.">⚠ Nunca</span>';
+  if (!tieneCentro) return '<span class="pill gris" title="Esta obra no está vinculada a e-Coordina ni a Nalanda">—</span>';
+  if (!iso) return '<span class="pill roja" title="Tiene centro de e-Coordina pero NUNCA ha sincronizado.">⚠ e-Coordina · nunca</span>';
   const d = new Date(iso), ahora = new Date();
   const horaTxt = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
   const fechaTxt = d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
   const dias = (ahora - d) / 86400000;
-  if (d.toDateString() === ahora.toDateString()) return `<span class="pill verde" title="Sincronizada hoy a las ${horaTxt}">Al día</span>`;
-  if (dias <= 3) return `<span class="pill verde" title="Última sincronización: ${fechaTxt} ${horaTxt}">Al día</span>`;
-  return `<span class="pill naranja" title="Sin sincronizar desde ${fechaTxt} ${horaTxt}. Revisa que el texto del centro coincida EXACTO con e-Coordina.">⚠ Desde ${fechaTxt}</span>`;
+  if (d.toDateString() === ahora.toDateString()) return `<span class="pill verde" title="Sincronizada hoy a las ${horaTxt}">e-Coordina · al día</span>`;
+  if (dias <= 3) return `<span class="pill verde" title="Última sincronización: ${fechaTxt} ${horaTxt}">e-Coordina · al día</span>`;
+  return `<span class="pill naranja" title="Sin sincronizar desde ${fechaTxt} ${horaTxt}. Revisa que el texto del centro coincida EXACTO con e-Coordina.">⚠ e-Coordina · desde ${fechaTxt}</span>`;
+}
+// 21/12/2026: obras que se llevan en Nalanda (una sola plataforma por obra).
+function syncBadgeNalanda(iso) {
+  if (!iso) return '<span class="pill roja" title="Va con Nalanda pero el robot NUNCA le ha puesto colores.">⚠ Nalanda · nunca</span>';
+  const d = new Date(iso), ahora = new Date();
+  const horaTxt = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  const fechaTxt = d.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: '2-digit' });
+  if ((ahora - d) / 86400000 <= 3) return `<span class="pill verde" title="Nalanda: última actualización ${fechaTxt} ${horaTxt}">Nalanda · al día</span>`;
+  return `<span class="pill naranja" title="Nalanda: sin actualizar desde ${fechaTxt} ${horaTxt}. Mira el workflow «Nalanda» en GitHub Actions.">⚠ Nalanda · desde ${fechaTxt}</span>`;
 }
 function hora(t) { if (!t) return '—'; return String(t).substring(0, 5); }
 function limpiarNombreArchivo(txt) { return String(txt || 'obra').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }

@@ -177,17 +177,21 @@
   // un hombre fichando a diario con el dictamen de e-Coordina del 08/06. El
   // banner decía «ya no aparece desde el 21/09», que es cuando lo detectamos,
   // y la verdad era «su último dato es de hace 105 días».
+  // 21/12/2026: la plataforma documental de ESTA obra (e-Coordina o Nalanda). La dice
+  // avisos_documentales_obra en `fuente`; si no viene (BD antigua), e-Coordina.
+  var FUENTE = 'e-Coordina';
+
   function antiguedad(p) {
     if (p.dias_dictamen === null || p.dias_dictamen === undefined) {
-      return 'e-Coordina no ha dicho nunca nada de esta persona en esta obra';
+      return FUENTE + ' no ha dicho nunca nada de esta persona en esta obra';
     }
     if (p.dias_dictamen <= 1) return null;          // al día: no hace falta decirlo
-    return 'último dato de e-Coordina: ' + fecha(p.dictamen) + ' (hace ' + p.dias_dictamen + ' días)';
+    return 'último dato de ' + FUENTE + ': ' + fecha(p.dictamen) + ' (hace ' + p.dias_dictamen + ' días)';
   }
 
   function porque(p) {
     if (p.solo_sin_revisar) return 'está fichando y nadie ha revisado su documentación';
-    if (p.ausente) return 'ya no aparece en e-Coordina';
+    if (p.ausente) return 'ya no aparece en ' + FUENTE;
     if (p.sin_comprobar) return 'nadie ha comprobado su documentación';
     return 'pendiente de comprobar';
   }
@@ -222,6 +226,7 @@
 
   function pintar(d, h) {
     estilos();
+    FUENTE = (d && d.fuente) || 'e-Coordina';
 
     // 🔴 Con la obra PAUSADA no se calla del todo. El cron que cierra la
     // puerta recorre también las obras pausadas, así que el reloj corre con la
@@ -247,10 +252,10 @@
     if (d.obra_pausada) {
       // nada que decir de la sincronización
     } else if (d.sospecha_sync) {
-      html += '<div class="aec aec-gris">⚠️ <b>La última sincronización con e-Coordina no es de fiar.</b><br>'
+      html += '<div class="aec aec-gris">⚠️ <b>La última sincronización con ' + esc(FUENTE) + ' no es de fiar.</b><br>'
            + esc(d.sospecha_sync) + '<div class="aec-pie">Por eso no se ha cambiado el color de nadie.</div></div>';
     } else if (d.dias_sin_sincronizar === null || d.dias_sin_sincronizar === undefined) {
-      html += '<div class="aec aec-gris">❔ e-Coordina no ha comprobado nunca la documentación de esta obra.</div>';
+      html += '<div class="aec aec-gris">❔ ' + esc(FUENTE) + ' no ha comprobado nunca la documentación de esta obra.</div>';
     } else if (d.dias_sin_sincronizar >= 3) {
       html += '<div class="aec aec-gris">❔ <b>La documentación no se comprueba desde hace '
            + d.dias_sin_sincronizar + ' días.</b> El semáforo enseña lo de entonces, no lo de hoy.</div>';
@@ -267,8 +272,9 @@
                : urgentes.length + ' personas de tu obra necesitan que hagas algo')
            + '</b></div>' + botonTodos(urgentes) + '</div>';
       for (var u = 0; u < urgentes.length; u++) html += filaPersona(urgentes[u]);
-      html += '<div class="aec-pie">Para arreglarlo, que su empresa los dé de alta en e-Coordina '
-           +  'en el centro de ESTA obra: estar de alta en otra no vale. '
+      html += '<div class="aec-pie">Para arreglarlo, que su empresa los dé de alta en ' + esc(FUENTE) + ' '
+           +  (FUENTE === 'Nalanda' ? 'en el proyecto de ESTA obra' : 'en el centro de ESTA obra')
+           +  ': estar de alta en otra no vale. '
            +  (d.obra_pausada
                ? 'La obra está pausada, pero el plazo sigue corriendo: al reanudarla te los encontrarías cerrados.'
                : 'Mientras tanto pasan la valla con aviso; cuando se acabe el plazo, no.')
@@ -278,7 +284,7 @@
     if (antiguos.length) {
       html += '<div class="aec aec-gris"><div class="aec-cab"><div class="aec-cab-txt">🧹 Además hay <b>' + antiguos.length
            + '</b> persona(s) asignada(s) a esta obra que no fichan desde hace más de un mes y que '
-           + 'e-Coordina ya no reconoce. No es un peligro: es una lista por limpiar. '
+           + esc(FUENTE) + ' ya no reconoce. No es un peligro: es una lista por limpiar. '
            + '<button type="button" class="aec-mas" data-mas="antiguos">'
            + (verAntiguos ? 'ocultar' : 'ver quiénes son') + '</button>'
            + '</div>' + botonTodos(antiguos) + '</div>';
