@@ -853,7 +853,7 @@ async function main() {
 
   // Obras activas
   const { data: obras, error: obrasErr } = await sb.from('obras')
-    .select('id, nombre, ecoordina_centro').eq('activa', true).order('nombre');
+    .select('id, nombre, ecoordina_centro, nalanda_proyecto').eq('activa', true).order('nombre');
   if (obrasErr) { console.error('ERROR cargando obras:', obrasErr.message); await salir(1); }
   log(`Obras activas: ${(obras || []).length}`);
 
@@ -884,6 +884,12 @@ async function main() {
       log(`— ${obra.nombre}: SALTADA (${causa})`);
       resumen.push({ obra: obra.nombre, estado: `saltada (${causa})` });
       huboFalloGrave = true;
+      continue;
+    } else if (!centroObra && (obra.nalanda_proyecto || '').trim()) {
+      // 21/12/2026: una obra se lleva en UNA sola plataforma. Esta la lleva el robot de
+      // Nalanda (nalanda.yml); aquí no hay nada que hacer y no es ningún fallo.
+      log(`— ${obra.nombre}: SALTADA (se lleva en Nalanda)`);
+      resumen.push({ obra: obra.nombre, estado: 'saltada (se lleva en Nalanda)' });
       continue;
     } else if (!centroObra) {
       log(`— ${obra.nombre}: SALTADA (no tiene ecoordina_centro configurado)`);
@@ -1101,7 +1107,11 @@ async function main() {
   const obrasError = resumen.filter(r => r.rpc === 'ERROR').length;
   // OPS-023 (2.3-B): verde SOLO si algo se sincronizó de verdad. obras_ok===0
   // o un fallo grave (CSV vacío / sin Centro) ya no pasan por verdes.
-  const estadoGlobal = (obrasError > 0 || huboFalloGrave || obrasOk === 0) ? 'error' : 'ok';
+  // 21/12/2026: con 0 obras activas de e-Coordina (todas pausadas o llevadas en Nalanda)
+  // no hay nada que sincronizar: el robot ha entrado y leído bien, eso es un día bueno.
+  // Con alguna obra activa de e-Coordina, la regla de OPS-023 sigue igual.
+  const activasEcoordina = (obras || []).filter(o => (o.ecoordina_centro || '').trim()).length;
+  const estadoGlobal = (obrasError > 0 || huboFalloGrave || (obrasOk === 0 && activasEcoordina > 0)) ? 'error' : 'ok';
   {
     const logErr = await registrarSync(sb, estadoGlobal, obrasOk, obrasError, resumen);
     if (logErr) log('⚠ no se pudo guardar el registro en ecoordina_sync:', logErr);
