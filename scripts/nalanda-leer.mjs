@@ -136,12 +136,16 @@ async function leerPagina(page) {
     const trs = tabla.tBodies.length ? [...tabla.tBodies].flatMap(b => [...b.rows]) : [...tabla.rows].slice(1);
     for (const tr of trs) {
       const tds = [...tr.children];
+      // 21/12/2026: Nalanda no usa <thead>; la fila de títulos cae dentro del
+      // <tbody> y se leía como una persona más («DNI», «Proyecto», «Acceso»).
+      if (tds.length && tds.every(c => c.tagName === 'TH')) continue;
       if (tds.length !== cab.length) { raras++; continue; } // filas de detalle desplegable
       const f = {};
       for (const [k, i] of Object.entries(indice)) {
         f[k] = (k === 'acreditacion' || k === 'acceso') ? etiqueta(tds[i]) : limpio(tds[i].innerText);
       }
-      if (f.dni) filas.push(f);
+      // Segunda red: si la fila repite los títulos (celdas <td>), tampoco es una persona.
+      if (f.dni && !/^dni$/i.test(f.dni)) filas.push(f);
     }
     const m = (document.body.innerText.match(/p[aá]gina\s+(\d+)\s+de\s+(\d+)/i) || []);
     return { cabeceras: cab, indice, filas, raras, pagina: m[1] ? +m[1] : null, de: m[2] ? +m[2] : null };
