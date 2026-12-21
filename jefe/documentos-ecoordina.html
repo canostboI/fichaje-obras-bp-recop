@@ -184,6 +184,23 @@
 
   <div class="contenido">
 
+    <!-- NALANDA: actualizar ahora (21/12/2026). Solo se ve si eres admin o jefe de una obra
+         que se lleva en Nalanda (lo decide estado_sync_nalanda en la BD). -->
+    <div class="card card-auto" id="opcion-nalanda" style="display:none">
+      <div class="opcion-etiqueta">Obras que se llevan en Nalanda</div>
+      <h2>🔄 Actualizar Nalanda ahora</h2>
+      <p class="ayuda">
+        Nalanda se actualiza sola cada madrugada. Si una empresa ha subido un documento y Nalanda ya le
+        da <strong>«Acceso: Permitido»</strong>, pulsa aquí para no esperar a mañana. Actualiza el semáforo
+        de <strong>las obras que van con Nalanda</strong> y tarda unos 3 minutos. Máximo 2 veces al día.
+      </p>
+      <div class="sync-fila">
+        <div class="sync-info" id="nlInfo">Cargando…</div>
+        <button class="btn btn-sync" id="btnSyncNalanda" disabled onclick="pedirSyncNalanda()">🔄 Actualizar ahora</button>
+      </div>
+      <div id="nlMensaje"></div>
+    </div>
+
     <!-- OPCIÓN 1: sincronización automática bajo demanda (17/9/2026) -->
     <div class="card card-auto" id="opcion-auto">
       <div class="opcion-etiqueta">Opción 1 · Automática <span class="rec">(recomendada)</span></div>
@@ -400,6 +417,7 @@ async function init() {
     // Opción 1 (automática). Sin await y con su propio capturador: si falla,
     // el importador a mano de debajo sigue funcionando.
     iniciarSyncAhora();
+    iniciarSyncNalanda();   // 21/12/2026: mismo trato, independiente del de e-Coordina
 
     await cargarObras();
 
@@ -1239,6 +1257,133 @@ async function pedirSyncAhora() {
     msg.innerHTML = '<div class="alert alert-error">No se ha podido pedir la actualización: ' + escHtml(err.message || err) + '</div>';
   }
   await iniciarSyncAhora();
+}
+
+// ── NALANDA: actualizar ahora (21/12/2026) ──────────────────────────────────
+// Igual que la Opción 1 de e-Coordina, pero lanza nalanda.yml por la RPC
+// pedir_sync_nalanda(). Topes en la BD (2 al día, 30 min entre peticiones, cupo
+// aparte del de e-Coordina). «Terminada» = hay una pasada de Nalanda escrita
+// DESPUÉS de pedirla que ya es final (un error, o la lectura con los colores puestos).
+let nlTemporizador = null;
+
+async function iniciarSyncNalanda() {
+  try {
+    await pintarSyncNalanda();
+  } catch (err) {
+    console.error('Actualizar Nalanda:', err);
+    const card = document.getElementById('opcion-nalanda');
+    const info = document.getElementById('nlInfo');
+    // Solo se enseña el fallo si la tarjeta ya estaba a la vista (si no, no es para este usuario).
+    if (card && card.style.display !== 'none' && info) {
+      info.innerHTML = '<span style="color:#ef9a9a;">No se ha podido comprobar el estado. Recarga la página.</span>';
+    }
+  }
+}
+
+async function pintarSyncNalanda() {
+  const card = document.getElementById('opcion-nalanda');
+  const info = document.getElementById('nlInfo');
+  const btn = document.getElementById('btnSyncNalanda');
+  if (!card || !info || !btn) return;
+
+  const { data: e, error } = await sb.rpc('estado_sync_nalanda');
+  if (error) throw error;
+  if (!e || !e.ok) { card.style.display = 'none'; return; }   // no llevas obras de Nalanda
+  card.style.display = '';
+
+  let html = '';
+  const u = e.ultima_sync;
+  if (u && u.bien) {
+    html += 'Última actualización: <span class="dato">' + escHtml(syncCuando(u.en)) + '</span> '
+      + '<span style="color:var(--verde);">✓</span>';
+  } else if (u && u.final) {
+    html += 'Última actualización buena: <span class="dato">'
+      + (e.ultima_ok ? escHtml(syncCuando(e.ultima_ok)) : '—') + '</span> '
+      + (e.ultima_ok ? '<span style="color:var(--verde);">✓</span>' : '')
+      + '<br><span style="color:#ef9a9a;">❌ El intento de ' + escHtml(syncCuando(u.en)) + ' falló. '
+      + 'Los colores siguen siendo los de la última buena.</span>';
+    if (u.motivo) html += '<br><span style="font-size:12px;opacity:.75;">Detalle técnico: ' + escHtml(u.motivo) + '</span>';
+  } else if (e.ultima_ok) {
+    html += 'Última actualización: <span class="dato">' + escHtml(syncCuando(e.ultima_ok)) + '</span> '
+      + '<span style="color:var(--verde);">✓</span>';
+  } else {
+    html += 'Última actualización: <span class="dato">—</span>';
+  }
+
+  let enMarcha = false;
+  const p = e.ultima_peticion;
+  if (p && p.minutos < 24 * 60) {
+    const quien = escHtml(p.quien || 'alguien');
+    const hora = escHtml(syncHoraMadrid(p.en));
+    if (p.estado === 'error') {
+      html += '<br><span style="color:#ef9a9a;">❌ El último intento (' + quien + ', ' + hora
+        + ') no llegó a GitHub. Si se repite, avisa al administrador.</span>';
+    } else if (p.terminada) {
+      html += '<br>Pedida por <span class="dato">' + quien + '</span> a las ' + hora + ' · '
+        + (p.bien ? '<span style="color:var(--verde);">terminada ✓</span>'
+                  : '<span style="color:#ef9a9a;">❌ ha fallado</span>'
+                    + (e.puede_pedir ? ' · puedes volver a intentarlo' : ' · si se repite, avisa al administrador'));
+    } else if (p.minutos < 12) {
+      enMarcha = true;
+      html += '<br><span style="color:#90caf9;"><span class="spinner"></span> En marcha · pedida por '
+        + quien + ' a las ' + hora + '. Tarda unos 3 minutos; esta página se actualiza sola.</span>';
+    } else {
+      html += '<br><span style="color:#ffb74d;">⚠️ Pedida por ' + quien + ' a las ' + hora
+        + ' y aún no ha terminado. Puede haber fallado: avisa al administrador.</span>';
+    }
+  }
+  info.innerHTML = html;
+
+  if (e.puede_pedir) {
+    btn.disabled = false;
+    btn.textContent = '🔄 Actualizar ahora · queda' + (e.quedan_hoy === 1 ? '' : 'n') + ' ' + e.quedan_hoy + ' hoy';
+  } else if (e.bloqueo === 'TOPE_DIA') {
+    btn.disabled = true;
+    btn.textContent = 'Ya se ha actualizado ' + e.tope_dia + ' veces hoy · la próxima, esta noche';
+  } else if (e.bloqueo === 'ESPERA' && e.disponible_desde) {
+    btn.disabled = true;
+    btn.textContent = 'Disponible a las ' + syncHoraMadrid(e.disponible_desde);
+  } else {
+    btn.disabled = true;
+    btn.textContent = 'No disponible ahora';
+  }
+
+  clearTimeout(nlTemporizador);
+  const espera = enMarcha ? 20000 : (e.bloqueo === 'ESPERA' ? 60000 : 0);
+  if (espera) nlTemporizador = setTimeout(iniciarSyncNalanda, espera);
+}
+
+async function pedirSyncNalanda() {
+  const btn = document.getElementById('btnSyncNalanda');
+  const msg = document.getElementById('nlMensaje');
+  if (!confirm('Actualizar Nalanda ahora para las obras que van con Nalanda.\n\nTarda unos 3 minutos. Solo se puede hacer 2 veces al día.\n\n¿Continuar?')) return;
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span> Pidiendo…';
+  msg.innerHTML = '';
+  try {
+    const { data: r, error } = await sb.rpc('pedir_sync_nalanda');
+    if (error) throw error;
+    if (r && r.ok) {
+      msg.innerHTML = '<div class="alert alert-success">✅ Pedido. En unos 3 minutos el semáforo estará al día. '
+        + 'Si alguien esperaba en la valla, que vuelva a escanear el QR cuando aquí ponga «terminada».</div>';
+    } else {
+      const textos = {
+        TOPE_DIA: 'Ya se ha actualizado 2 veces hoy. La próxima, esta noche.',
+        ESPERA: 'Hace menos de 30 minutos que se pidió. Espera a que termine.',
+        LLAVE_NO_VALE: 'GitHub no ha aceptado la llave (puede haber caducado). Avisa al administrador.',
+        SIN_LLAVE: 'Falta configurar la llave de GitHub. Avisa al administrador.',
+        SIN_CONEXION: 'No se ha podido contactar con GitHub. Prueba en unos minutos.',
+        GITHUB_ERROR: 'GitHub ha rechazado la petición (código ' + (r && r.http_status) + '). Avisa al administrador.',
+        SIN_PERMISO: 'Tu usuario no puede pedir esta actualización.'
+      };
+      msg.innerHTML = '<div class="alert alert-warning">' + escHtml(textos[r && r.error] || ('No se ha podido pedir: ' + (r && r.error))) + '</div>';
+    }
+  } catch (err) {
+    console.error('pedir_sync_nalanda:', err);
+    msg.innerHTML = '<div class="alert alert-error">No se ha podido pedir la actualización: ' + escHtml(err.message || err) + '</div>';
+  }
+  await iniciarSyncNalanda();
 }
 
 // ── INIT ───────────────────────────────────────────────────────────────────
